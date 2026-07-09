@@ -17,7 +17,7 @@ class TransaksiController extends BaseController
 
     public function __construct()
     {
-        helper(['number', 'form']);
+        helper(['number', 'form', 'diskon']);
         $this->cart = service('cart');
         $this->transactionModel = new TransactionModel();
         $this->transactionDetailModel = new TransactionDetailModel(); 
@@ -41,7 +41,8 @@ class TransaksiController extends BaseController
             'price'   => $this->request->getPost('harga'),
             'name'    => $this->request->getPost('nama'),
             'options' => [
-                'foto' => $this->request->getPost('foto')
+                'foto' => $this->request->getPost('foto'),
+                'diskon' => $this->request->getPost('diskon')
             ]
         ]);
         
@@ -174,20 +175,33 @@ class TransaksiController extends BaseController
 
         $subtotal = 0;
         foreach ($cartItems as $item) {
-            $subtotal += $item['qty'] * $item['price'];
+            $diskon_produk = $item['options']['diskon'] ?? 0;
+            $harga_setelah_diskon = hitung_diskon($item['price'], $diskon_produk);
+            $subtotal += $item['qty'] * $harga_setelah_diskon;
         }
 
         $ongkir = (int) $this->request->getPost('ongkir');
+        $voucher_code = $this->request->getPost('voucher_code');
+
+        $diskon_voucher = hitung_diskon_voucher($subtotal, $voucher_code);
+        $biaya_jasa     = hitung_biaya_jasa($subtotal);
+        $free_mouse     = hitung_free_mouse($subtotal);
+
+        $grand_total = $subtotal - $diskon_voucher + $biaya_jasa - $free_mouse + $ongkir;
 
         $transaction = [
-            'username'    => $this->request->getPost('username'),
-            'alamat'      => $this->request->getPost('alamat'),
-            'ongkir'      => $ongkir,
-            'total_harga' => $subtotal + $ongkir,
-            'status'      => 0, 
+            'username'       => $this->request->getPost('username'),
+            'alamat'         => $this->request->getPost('alamat'),
+            'ongkir'         => $ongkir,
+            'biaya_jasa'     => $biaya_jasa,          
+            'voucher_code'   => $voucher_code,       
+            'diskon_voucher' => $diskon_voucher,      
+            'free_mouse'     => $free_mouse,
+            'total_harga'    => $subtotal + $ongkir,
+            'status'         => 0, 
         ];
 
-        // insert transaction
+        
         if (!$this->transactionModel->insert($transaction)) {
             $db->transRollback();
             return redirect()->back()->with('error', 'Gagal membuat transaksi');
@@ -195,14 +209,17 @@ class TransaksiController extends BaseController
 
         $transactionId = $this->transactionModel->getInsertID();
 
-        // insert transaction detail
+        
         foreach ($cartItems as $item) {
+            $diskon_produk = $item['options']['diskon'] ?? 0;
+            $harga_setelah_diskon = hitung_diskon($item['price'], $diskon_produk);
+
             $this->transactionDetailModel->insert([
                 'transaction_id' => $transactionId,
                 'product_id'     => $item['id'],
                 'jumlah'         => $item['qty'],
-                'diskon'         => 0,
-                'subtotal_harga' => $item['qty'] * $item['price'] 
+                'diskon'         => $diskon_produk,
+                'subtotal_harga' => $item['qty'] * $harga_setelah_diskon
             ]);
         }
 
@@ -212,7 +229,7 @@ class TransaksiController extends BaseController
             return redirect()->back()->with('error', 'Gagal membuat transaksi');
         }
 
-            //hapus session keranjang belanja 
+            
         $this->cart->destroy();
         return redirect()->to(base_url());
     }

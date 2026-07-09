@@ -26,6 +26,17 @@
                 'name'  => 'alamat',
                 'id'    => 'alamat',
                 'class' => 'form-control']) ?>
+        </div>
+        <div class="col-12">
+            <?= form_label('Kode Voucher', 'voucher_code', ['class' => 'form-label']) ?>
+            <div class="input-group">
+                <?= form_input([
+                    'name'        => 'voucher_code',
+                    'id'          => 'voucher_code',
+                    'class'       => 'form-control',
+                    'placeholder' => 'Masukkan kode voucher jika ada']) ?>
+                <button class="btn btn-outline-secondary" type="button" id="btn_pakai_voucher">Pakai</button>
+            </div>
         </div> 
         <div class="col-12"> 
             <?= form_label('Kelurahan', 'kelurahan', ['class' => 'form-label']) ?>
@@ -66,12 +77,31 @@
                 <?php 
                 if (!empty($items)) :
                     foreach ($items as $index => $item) :
+                        $diskon_persen = $item['options']['diskon'] ?? 0;
+                        $harga_setelah_diskon = hitung_diskon($item['price'], $diskon_persen);
+                        $subtotal_item = $harga_setelah_diskon * $item['qty'];
                 ?>
                         <tr>
-                            <td><?= $item['name'] ?></td>
-                            <td><?= number_to_currency($item['price'], 'IDR') ?></td>
+                            <td>
+                                <?= $item['name'] ?>
+                                <?php if ($diskon_persen > 0) : ?>
+                                    <br><span class="badge bg-danger">Diskon <?= $diskon_persen ?>%</span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if ($diskon_persen > 0) : ?>
+                                    <small class="text-muted text-decoration-line-through">
+                                        <?= number_to_currency($item['price'], 'IDR') ?>
+                                    </small><br>
+                                    <span class="text-danger fw-bold">
+                                        <?= number_to_currency($harga_setelah_diskon, 'IDR') ?>
+                                    </span>
+                                <?php else : ?>
+                                    <?= number_to_currency($item['price'], 'IDR') ?>
+                                <?php endif; ?>
+                            </td>
                             <td><?= $item['qty'] ?></td>
-                            <td><?= number_to_currency($item['price'] * $item['qty'], 'IDR') ?></td>
+                            <td><?= number_to_currency($subtotal_item, 'IDR') ?></td>
                         </tr>
                 <?php
                     endforeach;
@@ -81,6 +111,21 @@
                     <td colspan="2"></td>
                     <td>Subtotal</td>
                     <td><?= number_to_currency($total, 'IDR') ?></td>
+                </tr>
+                <tr>
+                    <td colspan="2"></td>
+                    <td>Biaya Jasa</td>
+                    <td><span id="biaya_jasa_tampil">IDR 0</span></td>
+                </tr>
+                <tr>
+                    <td colspan="2"></td>
+                    <td>Voucher</td>
+                    <td><span id="voucher_tampil" class="text-danger">- IDR 0</span></td>
+                </tr>
+                <tr>
+                    <td colspan="2"></td>
+                    <td>Bonus Mouse</td>
+                    <td><span id="free_mouse_tampil" class="text-success">IDR 0</span></td>
                 </tr>
                 <tr>
                     <td colspan="2"></td>
@@ -100,12 +145,42 @@ $(document).ready(function() {
     hitungTotal();
 
     function hitungTotal() {
-        let total = subtotal + ongkir;
+        let biaya_jasa = (subtotal <= 10000000) ? (subtotal * 0.01) : (subtotal * 0.02);
+
+        let voucher_code = $("#voucher_code").val(); 
+        let persen_diskon = 0;
+
+        if (voucher_code === 'PROMO2025') {
+            persen_diskon = 0.10;
+        } else if (voucher_code === 'PROMO2026') {
+            persen_diskon = 0.15;
+        } else if (voucher_code === 'AKHIRTAHUN') {
+            persen_diskon = 0.25;
+        }
+        let diskon_voucher = subtotal * persen_diskon;
+
+        let free_mouse = (subtotal > 15000000) ? 150000 : 0;
+
+        let total = subtotal - diskon_voucher + biaya_jasa - free_mouse + ongkir;
+
+        $("#biaya_jasa_tampil").text("IDR " + biaya_jasa.toLocaleString('id-ID'));
+        $("#voucher_tampil").text("- IDR " + diskon_voucher.toLocaleString('id-ID'));
+        
+        if (free_mouse > 0) {
+            $("#free_mouse_tampil").text("- IDR " + free_mouse.toLocaleString('id-ID') + " (Free Mouse)");
+        } else {
+            $("#free_mouse_tampil").text("IDR 0");
+        }
 
         $("#ongkir").val(ongkir);
         $("#total").text(`IDR ${total.toLocaleString('id-ID')}`);
-        $("#total_harga").val(total);
+        $("#total_harga").val(total); 
     }
+
+    
+    $(document).on('click', '#btn_pakai_voucher', function() {
+        hitungTotal();
+    });
 	$('#kelurahan').select2({
 	    placeholder: 'Cari daerah tujuan',
 	    minimumInputLength: 3,
